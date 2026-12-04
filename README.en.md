@@ -9,9 +9,11 @@ I built Igor to solve a problem I often run into when filming solo. From behind 
 ## Start reading
 
 1. On a phone or PC, type or paste a script, or upload a TXT, DOCX or PDF with selectable text under **Script**.
-2. For a separate tablet or monitor, select **Pair display**. On the tablet, open **Display mode** and enter the five-character code or scan the QR code. The code lasts five minutes and can be used once. Reconnecting the same tab uses its existing session.
-3. Select **Open teleprompter** on the control device. Play, pause, adjust the scroll speed or font size, and move through the script or slides. Use **Back to materials** to change files and mirroring.
-4. You can also select **Read on this device** for a one-device setup. Tap once to play or pause, drag to scroll, or double-tap to open reading options.
+2. For a separate tablet or monitor, select **Use a second screen**. On the tablet, open **Display mode** and enter the five-character code or scan the QR code. The code lasts five minutes and can be used once. Reconnecting the same tab uses its existing session.
+3. Select **Open second-screen controls** on the control device. Play, pause, adjust the scroll speed or font size, and move through the script or slides. Use **Back to materials** to change files and mirroring.
+4. You can also select **Start teleprompter** for a one-device setup. Tap once to play or pause, drag to scroll, or tap the gear to open reading options.
+
+For scripts, select **Follow voice on the second screen** and choose the script language. On the tablet, select **Enable microphone** and grant access, then start playback from the operator device. The tablet recognizes speech and sends the script position to Igor. The Igor server receives no audio. The operator can pause, move through the script, or switch back to fixed speed.
 
 Use **Language** on the home or pairing screen to choose Italian, English or **Automatic**. Automatic checks the browser’s preferred languages and falls back to English. The selection is stored separately on each device and changing it reloads the page. Add `?lang=en` or `?lang=it` to share an explicit language. Scripts and documents keep their original language.
 

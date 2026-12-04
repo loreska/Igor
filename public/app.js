@@ -432,6 +432,69 @@ function runReceiver(auth, display = false, ready, expired) {
   const stage = $('monitorStage');
   const copy = $('monitorCopy');
   const canvas = $('monitorSlide');
+  let voiceFactory;
+  let displayVoice;
+  let microphone = 'off';
+  let voiceSample;
+  let voiceSequence = 0;
+  let lastVoiceSent = 0;
+  let microphoneStatusPending = false;
+  let voiceHeard = false;
+  let listeningRevision;
+  let listeningLanguage;
+  let voiceAlignment;
+  const voiceStatus = {
+    off:'Attiva il microfono sul secondo schermo.',
+    starting:'Attivazione del microfono…',
+    listening:'Microfono del secondo schermo in ascolto.',
+    denied:'Accesso al microfono negato.',
+    unsupported:'Riconoscimento vocale non disponibile in questo browser.',
+    error:'Riconoscimento interrotto.'
+  };
+  function reportDisplayVoice(status) {
+    microphone = Object.hasOwn(voiceStatus, status) ? status : 'error';
+    $('displayVoiceStatus').textContent = microphone === 'off' ? '' : t(voiceStatus[microphone]);
+    $('displayVoiceButton').textContent = microphone === 'starting' || microphone === 'listening'
+      ? t('Disattiva microfono') : t('Attiva microfono');
+    microphoneStatusPending = true;
+  }
+  function stopDisplayVoice() {
+    displayVoice?.stop();
+    voiceSample = undefined;
+    voiceHeard = false;
+    lastVoiceSent = 0;
+    if (microphone !== 'off') reportDisplayVoice('off');
+  }
+  $('displayVoiceButton').onclick = () => {
+    if (!display || !connected || !state?.open || !state.pairedVoice || !voiceFactory) return;
+    if (microphone === 'listening' || microphone === 'starting') return stopDisplayVoice();
+    listeningRevision = revision;
+    listeningLanguage = state.voiceLanguage;
+    voiceAlignment = state.voiceAlignment;
+    displayVoice ??= voiceFactory(copy, $('monitorViewport'), (_, word) => {
+      if (scale <= 0) return;
+      const bounds = copy.getBoundingClientRect();
+      const center = word.top + word.height / 2;
+      const fromStart = state.mirrorY ? bounds.bottom - center : center - bounds.top;
+      const position = fromStart / scale - state.viewport.h / 2;
+      if (!Number.isFinite(position)) return;
+      voiceSample = {position, revision, alignment:voiceAlignment, sequence:++voiceSequence};
+      if (!lastVoiceSent) $('displayVoiceStatus').textContent = t('Posizione rilevata sul secondo schermo.');
+    }, reportDisplayVoice, () => connected && state?.open && (state.playing || state.countdown) &&
+      state.pairedVoice && state.voiceAlignment === voiceAlignment && !pointer && !pending &&
+      !viewerSettings.open && listeningRevision === revision && !document.hidden,
+    () => Boolean(state?.mirrorY), () => {
+      if (microphone !== 'listening') reportDisplayVoice('listening');
+      if (!voiceHeard) {
+        voiceHeard = true;
+        $('displayVoiceStatus').textContent = t('Voce rilevata. Leggi le parole del copione.');
+      }
+    });
+    voiceHeard = false;
+    reportDisplayVoice('starting');
+    try { displayVoice.start(listeningLanguage); }
+    catch { reportDisplayVoice('error'); }
+  };
   const seekId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
   function place(element, rect) {
     Object.assign(element.style, {
@@ -581,10 +644,23 @@ function runReceiver(auth, display = false, ready, expired) {
           $('viewerTimer').checked = state.timer != null;
         }
         layout();
+        if (display) {
+          $('displayVoiceControls').hidden = !state.open || !state.pairedVoice;
+          if (lastVoiceSent && state.voiceAcknowledged >= lastVoiceSent && microphone === 'listening') {
+            $('displayVoiceStatus').textContent = t('Posizione ricevuta dall’operatore.');
+          }
+          if (!state.open || !state.pairedVoice || listeningRevision !== revision ||
+              listeningLanguage !== state.voiceLanguage) stopDisplayVoice();
+        }
         if (!pointer && (state.seekId === pending?.id || performance.now() > pending?.until)) pending = undefined;
         if (!pending) {
           copy.style.transition = state.playing && !pointer ? 'transform 100ms linear' : 'none';
           position(state.offset);
+          if (display && voiceAlignment !== state.voiceAlignment && (state.playing || state.countdown)) {
+            voiceAlignment = state.voiceAlignment;
+            voiceSample = undefined;
+            displayVoice?.align();
+          }
         }
       }
     for (const b of $('remoteControls').children) b.disabled = !connected || !state?.open;
@@ -594,6 +670,10 @@ function runReceiver(auth, display = false, ready, expired) {
     mode = next;
     if (mode === 'offline') {
       connected = false;
+      if (display) {
+        stopDisplayVoice();
+        $('displayVoiceControls').hidden = true;
+      }
       commands = [];
       seek = pending = undefined;
       pointer = null;
@@ -607,6 +687,7 @@ function runReceiver(auth, display = false, ready, expired) {
     for (const b of $('remoteControls').children) b.disabled = !connected || !state?.open;
   }, error => {
     if (display) {
+      stopDisplayVoice();
       clearInterval(controlInterval);
       taps.cancel();
       if (viewerSettings.open) viewerSettings.close();
@@ -620,6 +701,12 @@ function runReceiver(auth, display = false, ready, expired) {
     send({type:'control', displaySize:{width:innerWidth, height:innerHeight}});
   }
   if (display) {
+    $('displayVoiceButton').disabled = true;
+    import('./voice.mjs?v=paired-voice-sync').then(module => {
+      voiceFactory = module.createVoice;
+      $('displayVoiceButton').disabled = false;
+    }).catch(() => { $('displayVoiceStatus').textContent = t(voiceStatus.error); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopDisplayVoice(); });
     monitor.hidden = true;
     $('waiting').hidden = true;
     $('waiting').textContent = t('In attesa che il dispositivo di controllo apra l’anteprima.');
@@ -652,8 +739,16 @@ function runReceiver(auth, display = false, ready, expired) {
     const rate = state?.open && !document.querySelector('dialog[open]') ?
       (now - gamepadSeen < 120 ? gamepadRate : now - momanSeen < 300 ? momanRate : 0) : 0;
     const jog = (rate || rate !== sentMomanRate) ? rate : undefined;
-    if (!outgoing && !edit && !commands.length && jog === undefined) return;
-    if (send({type:'control', command:commands[0], seek:outgoing, edit, jog})) {
+    if (outgoing || commands.length || rate) voiceSample = undefined;
+    const voice = !outgoing && !commands.length && !rate && state?.playing ? voiceSample : undefined;
+    const micStatus = microphoneStatusPending || voice ? microphone : undefined;
+    if (!outgoing && !edit && !commands.length && jog === undefined && !voice && !micStatus) return;
+    if (send({type:'control', command:commands[0], seek:outgoing, edit, jog, voice, microphone:micStatus})) {
+      if (voice) {
+        lastVoiceSent = voice.sequence;
+        voiceSample = undefined;
+      }
+      microphoneStatusPending = false;
       sentMomanRate = rate;
       seek = edit = undefined;
       commands.shift();
@@ -697,19 +792,88 @@ function setup() {
   let playing = false;
   let readingStartedAt = 0;
   let readingElapsed = 0;
+  let timerPausedAt = null;
+  let timerPositions = [];
+  const pageTimes = new Map();
+  let pageStartTime = 0;
+  let lastVoiceMatchAt = null;
+  let voiceTimerPaused = false;
+  const currentReadingTime = now => readingElapsed + (playing && !voiceTimerPaused ? now - readingStartedAt : 0);
+  function pauseTimerWithoutVoice(now) {
+    if (!playing || voiceTimerPaused || lastVoiceMatchAt === null || now - lastVoiceMatchAt <= 10000) return;
+    readingElapsed = Math.max(0, currentReadingTime(lastVoiceMatchAt + 10000) - 10000);
+    voiceTimerPaused = true;
+  }
+  function markVoiceMatch(now) {
+    pauseTimerWithoutVoice(now);
+    if (voiceTimerPaused) readingStartedAt = now;
+    voiceTimerPaused = false;
+    lastVoiceMatchAt = now;
+  }
+  function markReadingPosition(position, now) {
+    const last = timerPositions.at(-1);
+    if (!last || position - last.position >= 12) {
+      timerPositions.push({position, elapsed:currentReadingTime(now)});
+    }
+  }
+  function seekReadingTime(position, previous, now) {
+    const last = timerPositions.at(-1);
+    if (position < previous && (!last || previous >= last.position)) {
+      const checkpoint = {position:previous, elapsed:currentReadingTime(now)};
+      if (last?.position === previous) timerPositions[timerPositions.length - 1] = checkpoint;
+      else timerPositions.push(checkpoint);
+    }
+    if (!position) {
+      readingElapsed = pageStartTime;
+    } else {
+      if (!timerPositions.length || position > timerPositions.at(-1).position) return;
+      let low = 0;
+      let high = timerPositions.length - 1;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (timerPositions[mid].position < position) low = mid + 1;
+        else high = mid;
+      }
+      const upper = timerPositions[low];
+      const lower = timerPositions[low - 1] ?? {position:0, elapsed:pageStartTime};
+      const fraction = (position - lower.position) / (upper.position - lower.position);
+      readingElapsed = lower.elapsed + (upper.elapsed - lower.elapsed) * fraction;
+    }
+    readingStartedAt = now;
+  }
+  function rewindTimerAfterPause(now) {
+    if (timerPausedAt === null || now - timerPausedAt <= 10000) return;
+    readingElapsed = Math.max(0, readingElapsed - 10000);
+    timerPausedAt = null;
+  }
   const timerToggle = $('showReadingTimer');
   function elapsedSeconds(now = performance.now()) {
-    return Math.floor((readingElapsed + (playing ? now - readingStartedAt : 0)) / 1000);
+    return Math.floor(currentReadingTime(now) / 1000);
   }
   function setPlaying(next, now = performance.now()) {
     if (playing === next) return;
-    if (next) readingStartedAt = now;
-    else readingElapsed += now - readingStartedAt;
+    if (next) {
+      rewindTimerAfterPause(now);
+      timerPausedAt = null;
+      readingStartedAt = now;
+      lastVoiceMatchAt = voiceActive() ? now : null;
+    } else {
+      pauseTimerWithoutVoice(now);
+      readingElapsed = currentReadingTime(now);
+      if (soloMode && !voiceTimerPaused) timerPausedAt = now;
+      voiceTimerPaused = false;
+      lastVoiceMatchAt = null;
+    }
     playing = next;
   }
   function resetReadingTimer() {
+    timerPausedAt = null;
+    timerPositions = [];
+    pageTimes.clear();
+    pageStartTime = 0;
     readingElapsed = 0;
     readingStartedAt = performance.now();
+    if (playing && lastVoiceMatchAt !== null) lastVoiceMatchAt = readingStartedAt;
   }
   $('resetReadingTimer').onclick = resetReadingTimer;
   let lastFrame = 0;
@@ -739,15 +903,151 @@ function setup() {
   let lastSoloMode = false;
   const soloButton = $('soloLaunch');
   const soloSettings = $('viewerSettings');
-  const soloTaps = readingTap(
-    () => { if (soloMode && !$('screen').hidden && !soloSettings.open) act(playing || countdownUntil ? 'pause' : 'play'); },
-    () => {
-      if (soloSettings.open) return;
-      syncSoloSettings();
-      soloSettings.showModal();
+  let voice;
+  let voicePace;
+  let voiceViewportHeight = 0;
+  let voiceRequest = 0;
+  const voiceEnabled = $('voiceEnabled');
+  const voiceLanguage = $('voiceLanguage');
+  const voiceText = (it, en) => document.documentElement.lang.startsWith('it') ? it : en;
+  const pairedVoice = $('pairedVoice');
+  const pairedLanguage = $('pairedVoiceLanguage');
+  let pairedMicrophone = 'off';
+  let voiceAlignment = 0;
+  let pairedPaceFactory;
+  let voiceAcknowledged = 0;
+  const remoteVoiceActive = () => !soloMode && view() === 'text' && pairedVoice.checked;
+  const voiceActive = () => view() === 'text' && (soloMode ? voiceEnabled.checked : pairedVoice.checked);
+  async function configurePairedVoice() {
+    act('pause');
+    voiceAlignment++;
+    pairedMicrophone = 'off';
+    if (!pairedVoice.checked) return;
+    try {
+      pairedPaceFactory ??= (await import('./voice.mjs?v=paired-voice-sync')).createSpeechPace;
+      if (remoteVoiceActive()) voicePace ??= pairedPaceFactory();
+    } catch {
+      pairedVoice.checked = false;
+      pairedMicrophone = 'error';
     }
-  );
+  }
+  pairedVoice.onchange = pairedLanguage.onchange = configurePairedVoice;
+
+  function stopVoice() {
+    voiceRequest++;
+    voice?.stop();
+    voicePace?.reset();
+  }
+  async function startVoice() {
+    if (!soloMode || !voiceActive()) return;
+    $('soloVoiceNotice').hidden = true;
+    const request = ++voiceRequest;
+    try {
+      if (voice) {
+        voice.start(voiceLanguage.value);
+        return;
+      }
+      const module = await import('./voice.mjs?v=paired-voice-sync');
+      if (request !== voiceRequest) return;
+      voicePace = module.createSpeechPace();
+      voice = module.createVoice(copy, viewport, delta => {
+        const now = performance.now();
+        markVoiceMatch(now);
+        voicePace.confirm(offset + delta / previewScale, now / 1000, font * 1.2);
+      }, reportVoice, () => playing && !localDrag && !soloSettings.open);
+      voice.start(voiceLanguage.value);
+    } catch {
+      if (request === voiceRequest) reportVoice('error');
+    }
+  }
+  function reportVoice(state) {
+    const messages = {
+      listening: voiceText('Microfono attivo.', 'Microphone active.'),
+      unsupported: voiceText('Riconoscimento vocale non disponibile in questo browser.', 'Speech recognition is unavailable in this browser.'),
+      denied: voiceText('Accesso al microfono negato.', 'Microphone access denied.'),
+      empty: voiceText('Carica un copione per usare la voce.', 'Load a script to use voice following.'),
+      error: voiceText('Riconoscimento interrotto.', 'Speech recognition stopped.')
+    };
+    $('voiceStatus').textContent = messages[state];
+    if (state !== 'listening') {
+      voiceEnabled.checked = false;
+      syncVoiceMode();
+      act('pause');
+      const notice = $('soloVoiceNotice');
+      notice.textContent = messages[state];
+      notice.hidden = false;
+    }
+  }
+  function syncVoiceMode() {
+    const enabled = voiceEnabled.checked;
+    $('voiceFixed').setAttribute('aria-pressed', String(!enabled));
+    $('voiceFollow').setAttribute('aria-pressed', String(enabled));
+    $('voiceDetails').hidden = !enabled;
+    $('viewerSpeedRow').hidden = soloMode && view() === 'text' && enabled;
+  }
+  for (const [id, enabled] of Object.entries({voiceFixed:false, voiceFollow:true})) {
+    $(id).onclick = () => {
+      voiceEnabled.checked = enabled;
+      voiceEnabled.onchange();
+    };
+  }
+  voiceEnabled.onchange = () => {
+    syncVoiceMode();
+    act('pause');
+    $('voiceStatus').textContent = voiceEnabled.checked ? voiceText(
+      'Chiudi le opzioni e tocca lo schermo per partire. Il browser può elaborare la voce tramite un servizio online.',
+      'Close settings and tap the screen to start. Your browser may process speech through an online service.'
+    ) : '';
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && voiceActive()) act('pause');
+  });
+  function toggleSolo() {
+    if (playing && voiceTimerPaused && voiceActive()) {
+      // Listen from the current position. The timer resumes with the next match.
+      stopVoice();
+      startVoice();
+      return;
+    }
+    act(playing || countdownUntil ? 'pause' : 'play');
+  }
+  $('soloPaused').onclick = toggleSolo;
+  function openSolo(startup = false) {
+    syncSoloSettings();
+    if (playing || countdownUntil) act('pause');
+    soloSettings.classList.toggle('solo-startup', startup);
+    $('viewerSettingsTitle').textContent = startup ? voiceText('Tocca per iniziare', 'Tap to start') : t('Opzioni di lettura');
+    $('soloStart').textContent = startup ? voiceText('Inizia', 'Start') : t('Chiudi opzioni');
+    soloSettings.showModal();
+    (startup ? $('soloStart') : $('soloClose')).focus();
+  }
+  $('soloOptions').onclick = () => openSolo();
+  $('soloClose').onclick = () => soloSettings.close();
+  $('soloHome').onclick = () => { act('home'); soloSettings.close(); };
+  soloSettings.querySelector('form').addEventListener('submit', event => {
+    if (!soloMode) return;
+    event.preventDefault();
+    const startup = soloSettings.classList.contains('solo-startup');
+    soloSettings.close();
+    if (startup) act('play');
+  });
+  soloSettings.addEventListener('close', () => {
+    soloSettings.classList.remove('solo-startup');
+    if (soloMode && !$('screen').hidden) previewArea.focus({preventScroll:true});
+  });
   function syncSoloSettings() {
+    $('voiceSettings').hidden = !soloMode || view() !== 'text';
+    $('voiceLabel').textContent = voiceText('Modalit\u00e0 di scorrimento', 'Scrolling mode');
+    $('voiceFixed').textContent = voiceText('Velocit\u00e0 fissa', 'Fixed speed');
+    $('voiceFollow').textContent = voiceText('Segui la voce', 'Follow my voice');
+    $('readingScrollLabel').textContent = voiceText('Scorrimento', 'Scrolling');
+    $('readingTextLabel').textContent = voiceText('Testo', 'Text');
+    $('readingScreenLabel').textContent = voiceText('Schermo', 'Screen');
+    $('readingMirrorXLabel').textContent = voiceText('Specchio orizzontale', 'Horizontal mirror');
+    $('readingMirrorYLabel').textContent = voiceText('Specchio verticale', 'Vertical mirror');
+    $('soloClose').setAttribute('aria-label', t('Chiudi opzioni'));
+    syncVoiceMode();
+    $('voiceLanguageLabel').textContent = voiceText('Lingua del copione', 'Script language');
     $('viewerFont').textContent = font;
     $('viewerSpeed').textContent = speed + ' px/s';
     $('viewerMirrorX').checked = $('mirrorX').checked;
@@ -768,16 +1068,28 @@ function setup() {
   const previewArea = $('previewArea');
   const view = () => $('view').value;
   const say = message => { $('message').textContent = message; };
-  const scroll = delta => {
+  const scroll = (delta, manual = false, now = performance.now()) => {
     const next = Math.max(0, Math.min(max, offset + delta));
-    if (delta < 0 && offset > 0 && next === 0) needsCountdown = true;
+    if (manual && next !== offset && remoteVoiceActive()) {
+      voiceAlignment++;
+      voicePace?.reset();
+    }
+    if (next !== offset && manual && view() !== 'slide') {
+      seekReadingTime(next, offset, now);
+    }
+    if (delta < 0 && offset > 0 && next === 0) {
+      needsCountdown = true;
+      if (view() === 'text' && !manual) resetReadingTimer();
+    }
+    if (playing && !manual && next > offset) markReadingPosition(next, now);
     offset = next;
     copy.style.transform = 'translateY(' + (-offset) + 'px)';
     return offset === max;
   };
   function measure() {
-    if (!viewport.clientHeight) return;
-    const middle = viewport.clientHeight / 2;
+    voiceViewportHeight = viewport.clientHeight;
+    if (!voiceViewportHeight) return;
+    const middle = voiceViewportHeight / 2;
     copy.style.paddingBlock = middle + 'px';
     max = Math.max(0, copy.offsetHeight - viewport.clientHeight);
     scroll(0);
@@ -787,6 +1099,7 @@ function setup() {
     const ratio = font / (parseFloat(copy.style.fontSize) || font);
     copy.style.fontSize = font + 'px';
     offset *= ratio;
+    if (ratio !== 1) timerPositions.length = 0;
     measure();
   }
   function fitPreview() {
@@ -809,7 +1122,7 @@ function setup() {
     measure();
   }
   new ResizeObserver(fitPreview).observe(previewArea);
-  function showText(keepSlideTimer = false) {
+  function showText(keepSlideTimer = false, changingPage = false) {
     copy.replaceChildren();
     const markup = view() === 'text' && $('styled').checked && Boolean(source.html);
     copy.style.whiteSpace = markup ? 'normal' : 'pre-wrap';
@@ -824,6 +1137,11 @@ function setup() {
     content = {revision:content.revision + 1, markup, editable, text:markup ? copy.innerHTML : copy.textContent};
     appliedSeekId = undefined;
     remoteHoldUntil = 0;
+    if (!changingPage) {
+      timerPositions = [];
+      pageTimes.clear();
+      pageStartTime = 0;
+    }
     offset = 0;
     if (!keepSlideTimer) {
       countdownUntil = 0;
@@ -831,9 +1149,9 @@ function setup() {
     }
     format();
   }
-  async function draw(keepSlideTimer = false) {
+  async function draw(keepSlideTimer = false, changingPage = false) {
     $('stage').dataset.view = view();
-    showText(keepSlideTimer);
+    showText(keepSlideTimer, changingPage);
     const version = ++renderVersion;
     if (!pdf || !['slide','both'].includes(view())) return;
     const item = await pdf.getPage(page);
@@ -853,26 +1171,57 @@ function setup() {
     preview.getContext('2d').drawImage(canvas, 0, 0, preview.width, preview.height);
     content = {...content, revision:content.revision + 1, image:preview.toDataURL('image/jpeg', .82)};
   }
-  const refresh = (keepSlideTimer = false) => draw(keepSlideTimer === true).catch(() => say(t('Impossibile visualizzare questa pagina.')));
+  const refresh = (keepSlideTimer = false, changingPage = false) => draw(keepSlideTimer === true, changingPage).catch(() => say(t('Impossibile visualizzare questa pagina.')));
+  function changePage(target, now = performance.now()) {
+    if (target === page) return;
+    const elapsed = currentReadingTime(now);
+    if (offset > (timerPositions.at(-1)?.position ?? 0)) {
+      timerPositions.push({position:offset, elapsed});
+    }
+    pageTimes.set(page, {start:pageStartTime, positions:timerPositions});
+    const saved = pageTimes.get(target);
+    const keepPlaying = view() === 'slide';
+    if (!keepPlaying) setPlaying(false, now);
+    page = target;
+    pageStartTime = saved?.start ?? elapsed;
+    timerPositions = saved?.positions ?? [];
+    readingElapsed = pageStartTime;
+    readingStartedAt = now;
+    refresh(keepPlaying, true);
+  }
   function act(key, remote = false) {
     key = resolveMomanCommand(key, view());
     if (key === 'play' && (view() !== 'slide' || timerToggle.checked) && !$('screen').hidden && !playing && !countdownUntil) {
       remotelyStarted = remote;
       if (needsCountdown) countdownUntil = performance.now() + 3000;
       else setPlaying(true);
+      if (remoteVoiceActive()) voiceAlignment++;
+      if (soloMode && voiceActive()) startVoice();
     }
-    if (key === 'pause') { setPlaying(false); countdownUntil = 0; }
+    if (key === 'pause') { stopVoice(); setPlaying(false); countdownUntil = 0; }
     if (key === 'faster') speed = Math.min(400, speed + 10);
     if (key === 'slower') speed = Math.max(2, speed - 10);
-    if (key === 'larger') { font = Math.min(160, font + 4); format(); }
-    if (key === 'smaller') { font = Math.max(20, font - 4); format(); }
-    if (key === 'home') { act('pause'); scroll(-offset); needsCountdown = true; }
-    if (key === 'back' || key === 'forward') scroll((key === 'back' ? -1 : 1) * font * 1.3);
+    if (key === 'larger' || key === 'smaller') {
+      font = Math.max(20, Math.min(160, font + (key === 'larger' ? 4 : -4)));
+      format();
+      if (remoteVoiceActive()) {
+        voiceAlignment++;
+        voicePace?.reset();
+      }
+    }
+    if (key === 'home') {
+      act('pause');
+      if (view() !== 'text') changePage(1);
+      scroll(-offset);
+      resetReadingTimer();
+      needsCountdown = true;
+    }
+    if (key === 'back' || key === 'forward') scroll((key === 'back' ? -1 : 1) * font * 1.3, true);
     if (['next','prev'].includes(key) && view() === 'text') return act(key === 'next' ? 'forward' : 'back', remote);
     if (['next','prev'].includes(key)) {
       const target = page + (key === 'next' ? 1 : -1);
       const total = view() === 'notes' ? notes.length : pdf?.numPages;
-      if (target >= 1 && target <= total) { page = target; refresh(view() === 'slide'); }
+      if (target >= 1 && target <= total) changePage(target);
     }
   }
   let gamepadRate = 0;
@@ -888,6 +1237,11 @@ function setup() {
   controls($('localControls'), key => act(key));
   controls($('previewControls'), key => act(key), ['back','forward','slower','faster','smaller','larger','prev','next','home']);
   document.addEventListener('keydown', event => {
+    if (soloMode && !$('screen').hidden && event.code === 'Space' && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      if (!event.repeat) toggleSolo();
+      return;
+    }
     const command = remoteControls.key(event);
     if ($('screen').hidden || !command || document.querySelector('dialog[open]') || keyBlocked(event)) return;
     event.preventDefault();
@@ -895,7 +1249,7 @@ function setup() {
     act(command);
   });
   previewArea.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0 || localDrag || (!soloMode && !viewport.contains(event.target))) return;
+    if (!event.isPrimary || event.button !== 0 || event.target.closest('#soloHud') || localDrag || (!soloMode && !viewport.contains(event.target))) return;
     localDrag = {id:event.pointerId, x:event.clientX, y:event.clientY, offset, downAt:performance.now(), moved:false};
     previewArea.setPointerCapture(event.pointerId);
   };
@@ -904,25 +1258,25 @@ function setup() {
     const dy = localDrag.y - event.clientY;
     if (Math.abs(dy) >= 8 || Math.abs(localDrag.x - event.clientX) >= 8) {
       localDrag.moved = true;
-      soloTaps.cancel();
     }
     if ((!soloMode || localDrag.moved) && view() !== 'slide') {
       const direction = soloMode && $('mirrorY').checked ? -1 : 1;
-      scroll(localDrag.offset + direction * dy / previewScale - offset);
+      scroll(localDrag.offset + direction * dy / previewScale - offset, true);
     }
   };
   previewArea.onpointerup = event => {
     if (localDrag?.id !== event.pointerId) return;
     const drag = localDrag;
     localDrag = undefined;
-    if (soloMode && !drag.moved && performance.now() - drag.downAt < 350) soloTaps.tap();
+    if (drag.moved && playing && soloMode && voiceActive()) { stopVoice(); startVoice(); }
+    if (soloMode && !drag.moved && performance.now() - drag.downAt < 350) toggleSolo();
   };
   previewArea.onpointercancel = previewArea.onlostpointercapture = () => { localDrag = undefined; };
   previewArea.ondblclick = event => {
     if (!soloMode && event.pointerType !== 'touch') act(playing || countdownUntil ? 'pause' : 'play');
   };
   $('screenPlay').onclick = () => act(playing || countdownUntil ? 'pause' : 'play');
-  previewArea.addEventListener('wheel', e => {e.preventDefault(); scroll(e.deltaY / previewScale);}, {passive:false});
+  previewArea.addEventListener('wheel', e => {e.preventDefault(); scroll(e.deltaY / previewScale, true);}, {passive:false});
   attachMoman([$('momanSetup'), $('momanView')], [$('momanSetupStatus'), $('momanViewStatus')], (axis, incoming) => {
     momanRate = axis;
     momanUntil = performance.now() + 300;
@@ -936,6 +1290,11 @@ function setup() {
       needsCountdown = !playing;
       countdownUntil = 0;
     }
+    if (soloMode) rewindTimerAfterPause(time);
+    if (voiceActive()) pauseTimerWithoutVoice(time);
+    $('soloPaused').hidden = !soloMode || $('screen').hidden || (playing && !voiceTimerPaused) || Boolean(countdownUntil);
+    $('soloHud').classList.toggle('hud-bottom', soloMode && timerToggle.checked && $('mirrorY').checked);
+    $('soloHud').classList.toggle('hud-left', soloMode && timerToggle.checked && $('mirrorX').checked);
     showReadingTimer($('readingTimer'), timerToggle.checked ? elapsedSeconds(time) : null,
       (!session || soloMode) && $('mirrorX').checked, (!session || soloMode) && $('mirrorY').checked);
     showCountdown($('countdown'), countdownUntil ? Math.ceil((countdownUntil - time) / 1000) : 0);
@@ -946,8 +1305,10 @@ function setup() {
       const manualRate = time - gamepadSeen < 120 ? gamepadRate : 0;
       const jog = !soloSettings.open && !$('remoteTest').open ?
         (manualRate || (time < momanUntil ? momanRate : 0)) : 0;
-      if (jog) scroll(jog * 360 * step);
-      else if (playing && scroll(step * speed)) setPlaying(false, time);
+      if (jog) scroll(jog * 360 * step, true, time);
+      else if (playing && voiceActive()) {
+        if (voicePace) scroll(voicePace.step(offset, time / 1000, step, font * 1.2, voiceViewportHeight));
+      } else if (playing && scroll(step * speed)) setPlaying(false, time);
     }
     lastFrame = time;
     requestAnimationFrame(frame);
@@ -1113,17 +1474,30 @@ function setup() {
 
   function launch(solo) {
     if (view() === 'text' && $('draft').value !== source.text) loadDraft();
+    $('pairedVoiceControls').hidden = solo || view() !== 'text';
     if (['slide','both'].includes(view()) && !pdf) return say(t('Carica prima il PDF delle slide.'));
     if (view() === 'notes' && !notes.length) return say(t('Carica prima il PowerPoint con le note.'));
     soloMode = lastSoloMode = solo;
     $('screen').classList.toggle('solo-mode', solo);
     $('soloReturn').hidden = !solo;
+    $('soloOptions').hidden = !solo;
+    $('soloVoiceNotice').hidden = true;
+    $('soloClose').hidden = !solo;
+    soloSettings.classList.toggle('solo-reading-options', solo);
+    $('soloPaused').setAttribute('aria-label', voiceText('Riprendi lettura', 'Resume reading'));
+    $('soloHome').hidden = !solo;
+    $('soloHome').textContent = voiceText('Ricomincia da capo', 'Restart');
     $('setup').hidden = true;
     $('screen').hidden = false;
-    if (solo) document.documentElement.requestFullscreen?.().catch(() => {});
-    else $('screenPlay').focus({preventScroll:true});
+    const appleTouchDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (solo && !appleTouchDevice) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+    if (!solo) $('screenPlay').focus({preventScroll:true});
     keepAwake();
     fitPreview();
+    if (solo) openSolo(true);
     if (!restoring) saveLocal();
   }
   $('launch').onclick = () => launch(false);
@@ -1136,7 +1510,7 @@ function setup() {
     $('setup').hidden = false;
     (soloMode ? soloButton : $('launch')).focus();
     soloMode = false;
-    soloTaps.cancel();
+    timerPausedAt = null;
     renderLocalHistory();
     saveLocal();
     wake?.release().catch(() => {});
@@ -1337,10 +1711,13 @@ function setup() {
       $('qr').src = 'api/qr?link=' + encodeURIComponent(url.href);
       $('pairCode').textContent = session.code;
       $('pairing').hidden = false;
+      $('launch').hidden = false;
+      pairedMicrophone = 'off';
       $('pair').textContent = t('Genera nuovo codice');
       say(t('Il codice è valido per cinque minuti e si usa una sola volta.'));
       send = connectPair({...session, role:'screen'}, applyControl, mode => {
         offlineSince = mode === 'offline' ? performance.now() : 0;
+        if (offlineSince) pairedMicrophone = 'off';
         const label = mode === 'offline' ? t('In attesa del tablet') :
           mode === 'direct' ? t('Tablet collegato · Diretto') : t('Tablet collegato · Via server');
         $('pairStatus').textContent = label;
@@ -1361,6 +1738,16 @@ function setup() {
     }
   };
   function publishState() {
+      const labels = {
+        off:'Attiva il microfono sul secondo schermo.',
+        starting:'Attivazione del microfono…',
+        listening:'Microfono del secondo schermo in ascolto.',
+        denied:'Accesso al microfono negato.',
+        unsupported:'Riconoscimento vocale non disponibile in questo browser.',
+        error:'Riconoscimento interrotto.'
+      };
+      const label = remoteVoiceActive() ? t(labels[pairedMicrophone]) : '';
+      if ($('pairedVoiceStatus').textContent !== label) $('pairedVoiceStatus').textContent = label;
       if (!send) return;
       const count = view() === 'notes' ? notes.length : pdf?.numPages || 0;
       const countdown = countdownUntil ? Math.max(1, Math.ceil((countdownUntil - performance.now()) / 1000)) : 0;
@@ -1373,6 +1760,7 @@ function setup() {
         font, speed, padding:getComputedStyle(copy).padding, offset, max, countdown, open:!soloMode && !$('screen').hidden,
         mirrorX:$('mirrorX').checked, mirrorY:$('mirrorY').checked,
         timer:timerToggle.checked ? elapsedSeconds() : null,
+        pairedVoice:remoteVoiceActive(), voiceLanguage:pairedLanguage.value, voiceAlignment, voiceAcknowledged,
         playing:playing && !localDrag && performance.now() >= remoteHoldUntil, seekId:appliedSeekId
       };
       const snapshot = JSON.stringify({state, status});
@@ -1384,6 +1772,23 @@ function setup() {
   }
   function applyControl(message) {
     if (soloMode || message.type !== 'control') return;
+    if (['off','starting','listening','denied','unsupported','error'].includes(message.microphone)) {
+      pairedMicrophone = message.microphone;
+      if (pairedMicrophone !== 'listening') voicePace?.reset();
+    }
+    const spoken = message.voice;
+    const now = performance.now();
+    if (spoken && remoteVoiceActive() && pairedMicrophone === 'listening' && playing &&
+        !localDrag && now >= remoteHoldUntil && !$('screen').hidden &&
+        spoken.revision === content.revision && spoken.alignment === voiceAlignment &&
+        Number.isFinite(spoken.position) && spoken.position >= -stage.clientHeight &&
+        spoken.position <= max + stage.clientHeight) {
+      voicePace ??= pairedPaceFactory?.();
+      if (!voicePace) return;
+      if (Number.isSafeInteger(spoken.sequence)) voiceAcknowledged = spoken.sequence;
+      markVoiceMatch(now);
+      voicePace.confirm(spoken.position, now / 1000, font * 1.2);
+    }
     if (Number.isFinite(message.jog) && Math.abs(message.jog) <= 1) {
       momanRate = message.jog;
       momanUntil = performance.now() + 300;
@@ -1398,7 +1803,7 @@ function setup() {
     if (item && item.revision === content.revision && Number.isFinite(item.offset) &&
         !localDrag && !$('screen').hidden) {
           remoteHoldUntil = item.held ? performance.now() + 750 : 0;
-          scroll(item.offset - offset);
+          if (view() !== 'slide') scroll(item.offset - offset, true);
           appliedSeekId = String(item.id || '').slice(0, 48);
     }
     const correction = message.edit;

@@ -13,6 +13,7 @@ const token = () => randomBytes(24).toString('base64url');
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const files = {
   '': ['public/index.html', 'text/html'],
+  'voice.mjs': ['public/voice.mjs', 'text/javascript'],
   'app.js': ['public/app.js', 'text/javascript'],
   'i18n.js': ['public/i18n.js', 'text/javascript'],
   'style.css': ['public/style.css', 'text/css'],
