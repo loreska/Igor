@@ -323,3 +323,49 @@ dialog p{color:var(--muted);margin:0 0 10px}
   .countdown span,[data-state=wait]::before{animation:none}
   *{transition:none!important}
 }
+
+#soloOptions{position:absolute;z-index:4;top:12px;right:12px;width:36px;height:36px;padding:0;border:1px solid #ffffff4d;border-radius:8px;background:#161616b3;color:#e4e4e4;font-size:20px}
+#screen.solo-mode #readingTimer:not(.timer-flip-x){right:56px}
+#screen.solo-mode:has(#readingTimer.timer-flip-y:not([hidden])) #soloOptions{top:auto;bottom:12px}
+
+
+#soloHud{display:contents}
+#screen.solo-mode #soloHud{position:absolute;z-index:4;top:12px;right:12px;display:flex;align-items:center;gap:8px}
+#screen.solo-mode #soloHud.hud-bottom{top:auto;bottom:12px}
+#screen.solo-mode #soloHud.hud-left{left:12px;right:auto}
+#screen.solo-mode #soloHud #readingTimer,#screen.solo-mode #soloHud #soloOptions{position:static}
+#soloPaused{order:-1;min-width:36px;min-height:36px;font:700 14px/1 system-ui;color:#eee;background:#000a;border-radius:6px;padding:6px;touch-action:manipulation}
+
+.reading-options-heading,.reading-switch-row,.reading-options-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.reading-option-group{border-top:1px solid var(--line);padding-top:10px}
+.reading-option-group h3{margin:0 0 8px;font-size:.82rem;color:var(--muted)}
+.reading-switch-row{min-height:40px}
+.reading-options-actions{flex-wrap:wrap}
+.reading-remote{display:grid;gap:8px}
+#viewerSettings.solo-reading-options{width:min(390px,calc(100% - 24px));max-height:90dvh;overflow:auto}
+#viewerSettings.solo-reading-options::backdrop{background:#0005}
+#soloClose{font-size:1.4rem;min-width:44px;min-height:44px;padding:0}
+#voiceSettings{border:0;padding:0;margin:0 0 6px;min-width:0}
+.voice-legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.reading-mode-picker{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:#15161a}
+.reading-mode-picker button{min-height:44px;padding:5px;font-size:.85rem}
+.reading-mode-picker button[aria-pressed=true]{background:#e8bc74;color:#231a0b;border-color:transparent;font-weight:700}
+#voiceStatus{font-size:.8rem;margin:8px 0 0}
+#voiceStatus:empty{display:none}
+.solo-reading-options:not(.solo-startup) #soloStart,
+.solo-startup .viewer-settings > :not(.reading-options-heading):not(#readingScrollOptions):not(.reading-options-actions),
+.solo-startup #soloHome,.solo-startup #viewerSpeedRow{display:none}
+.solo-startup #soloStart{flex:1}
+@media (max-width:720px), (hover:none) and (pointer:coarse){
+  #viewerSettings.solo-reading-options:not(.solo-startup){position:fixed;inset:auto 0 0;width:100%;max-width:none;max-height:76dvh;margin:0;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  #viewerSettings.solo-reading-options:not(.solo-startup)[open]{animation:reading-options-slide .2s ease-out}
+}
+@keyframes reading-options-slide{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#viewerSettings.solo-reading-options:not(.solo-startup)[open]{animation:none}}
+
+#soloVoiceNotice{position:absolute;z-index:4;bottom:16px;left:50%;transform:translateX(-50%);max-width:90%;width:max-content;margin:0;padding:8px 12px;border-radius:8px;background:#1a1a1a;color:#fff;text-align:center;pointer-events:none}
+
+#displayVoiceControls{position:absolute;z-index:5;bottom:max(12px,env(safe-area-inset-bottom));right:12px;left:12px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;font-size:.85rem}
+#displayVoiceControls output:not(:empty){padding:4px 8px;border-radius:6px;background:#111}
+#displayVoiceControls button{min-height:44px}
+#pairedVoiceControls{margin-top:8px}

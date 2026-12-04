@@ -88,9 +88,11 @@ Il sito di produzione usa `https://igor.lorelive.org/`. Mantieni la configurazio
 
 ## Uso con telefono, PC e tablet
 
-1. Dal telefono o dal PC apri Igor e carica il materiale. Premi **Abbina schermo**.
+1. Dal telefono o dal PC apri Igor e carica il materiale. Premi **Usa un secondo schermo**.
 2. Sul tablet apri Igor, scegli **Modalità schermo** e inserisci il codice. In alternativa scansiona il QR. Il codice dura cinque minuti, si usa una sola volta e non serve per le riconnessioni della stessa scheda.
-3. Dal telefono o dal PC premi **Avvia il gobbo**. Da qui puoi avviare, mettere in pausa, regolare velocità e caratteri, scorrere il copione o cambiare slide. Igor apre una vista dedicata al controllo. Premi **Torna al materiale** per modificare i file o la specchiatura.
+3. Dal telefono o dal PC premi **Apri i controlli del secondo schermo**. Da qui puoi avviare, mettere in pausa, regolare velocità e caratteri, scorrere il copione o cambiare slide. Igor apre una vista dedicata al controllo. Premi **Torna al materiale** per modificare i file o la specchiatura.
+
+Per il copione testuale puoi selezionare **Segui la voce sul secondo schermo** e scegliere la lingua. Sul tablet premi **Attiva microfono**, concedi il permesso, poi avvia la lettura dall’operatore. Il tablet riconosce le parole e invia a Igor la posizione nel copione. Il server di Igor non riceve audio. L’operatore può mettere in pausa, spostarsi nel testo o tornare a velocità fissa.
 4. Per aprire direttamente la schermata con il codice, aggiungi `?schermo=1` all’indirizzo di Igor. Sul tablet trascina il testo per scorrere. Tocca una volta per mettere in pausa o riprendere, oppure due volte per aprire le opzioni di lettura. Il pannello comandi indica se il collegamento è **Diretto** o **Via server**.
 ## Importazione e tasti
 
@@ -115,7 +117,7 @@ Il file PPTX viene elaborato dal browser del dispositivo. Il limite del PPTX da 
 
 ### Uso con un solo dispositivo
 
-Apri la pagina principale sul tablet, carica il materiale e scegli **Leggi su questo dispositivo**. Un tocco breve avvia o mette in pausa, il trascinamento scorre il copione e due tocchi rapidi aprono le opzioni. Da quelle opzioni puoi anche tornare al materiale.
+Apri la pagina principale sul tablet, carica il materiale e scegli **Avvia il gobbo**. Un tocco breve avvia o mette in pausa, il trascinamento scorre il copione e l’ingranaggio apre le opzioni. Da quelle opzioni puoi anche tornare al materiale.
 
 ### Recupero locale
 

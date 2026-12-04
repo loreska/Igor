@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#12161b"><meta name="color-scheme" content="dark"><title>Igor · It Goes On Reading</title><link rel="icon" type="image/png" href="igor.png"><link rel="apple-touch-icon" href="igor.png"><link rel="stylesheet" href="style.css"><script src="mammoth.js" defer></script><script src="zip.js" defer></script><script src="app.js" type="module"></script></head>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#12161b"><meta name="color-scheme" content="dark"><title>Igor · It Goes On Reading</title><link rel="icon" type="image/png" href="igor.png"><link rel="apple-touch-icon" href="igor.png"><link rel="stylesheet" href="style.css"><script src="mammoth.js" defer></script><script src="zip.js" defer></script><script src="app.js?v=paired-voice-sync" type="module"></script></head>
 <body>
 <noscript><p class="noscript">Igor ha bisogno di JavaScript per funzionare.</p></noscript>
 <main id="setup">
@@ -49,17 +49,15 @@
 <section class="studio-card studio-session" aria-labelledby="sessionTitle">
 <h2 id="sessionTitle"><span class="step" aria-hidden="true">3</span>Avvia la lettura</h2>
 <div class="path">
-<h3>Con uno schermo separato</h3>
-<p class="hint">Questo dispositivo è il telecomando, il tablet davanti al lettore mostra il testo.</p>
-<button id="pair" type="button">Abbina schermo</button>
-<div id="pairing" hidden><img id="qr" alt="QR per lo schermo del gobbo"><div><p>Sul tablet inserisci il codice oppure scansiona il QR.</p><output id="pairCode"></output><p id="pairStatus" role="status"></p><a id="pairLink" target="_blank" rel="noopener">Apri lo schermo in un’altra scheda</a></div></div>
-<button id="launch" class="studio-primary">Avvia il gobbo</button>
+<button id="soloLaunch" class="studio-primary" type="button">Avvia il gobbo</button>
+<p class="hint">Leggi su questo schermo.</p>
 </div>
 <div class="path-divider"><span>oppure</span></div>
 <div class="path">
-<h3>Su questo dispositivo</h3>
-<p class="hint">Leggi direttamente da qui. Un tocco avvia o ferma, due tocchi aprono le opzioni.</p>
-<button id="soloLaunch">Leggi su questo dispositivo</button>
+<button id="pair" type="button">Usa un secondo schermo</button>
+<p class="hint">Mostra il copione su un tablet e controllalo da qui.</p>
+<div id="pairing" hidden><img id="qr" alt="QR per lo schermo del gobbo"><div><p>Apri Igor sul dispositivo che userai per leggere e inserisci questo codice, oppure scansiona il QR.</p><output id="pairCode"></output><p id="pairStatus" role="status"></p><a id="pairLink" target="_blank" rel="noopener">Apri lo schermo in un’altra scheda</a></div></div>
+<button id="launch" type="button" hidden>Apri i controlli del secondo schermo</button>
 </div>
 </section>
 </div>
@@ -68,8 +66,8 @@
 
 <section id="screen" hidden aria-labelledby="gobboTitle">
 <header class="gobbo-header"><div><h1 id="gobboTitle">Controllo gobbo</h1><output id="previewStatus" role="status"></output></div><button id="exit">← Torna al materiale</button></header>
-<div id="previewArea"><div id="stage"><canvas id="slide"></canvas><div id="viewport"><article class="script" id="copy"></article><div class="reading-line"></div></div></div><div class="countdown" id="countdown" hidden></div><div class="reading-timer" id="readingTimer" aria-label="Tempo trascorso" hidden></div></div>
-<div id="previewBar"><div class="row"><button id="screenPlay">Avvia</button><button type="button" data-remote-config>Configura telecomando</button><label class="chip"><input id="showReadingTimer" type="checkbox"><span>Mostra timer</span></label><button id="resetReadingTimer" title="Riporta il timer a 00:00">Azzera</button></div><div id="previewControls"></div><p class="kbd-hint">Tastiera: <kbd>Spazio</kbd> avvia/pausa · <kbd>↑</kbd><kbd>↓</kbd> scorri · <kbd>←</kbd><kbd>→</kbd> slide · <kbd>+</kbd><kbd>−</kbd> velocità</p></div>
+<div id="previewArea" tabindex="-1"><div id="stage"><canvas id="slide"></canvas><div id="viewport"><article class="script" id="copy"></article><div class="reading-line"></div></div></div><div class="countdown" id="countdown" hidden></div><div id="soloHud"><div class="reading-timer" id="readingTimer" aria-label="Tempo trascorso" hidden></div><button id="soloOptions" type="button" aria-label="Opzioni di lettura" title="Opzioni di lettura" hidden>&#9881;</button><button id="soloPaused" type="button" aria-label="Riprendi lettura" hidden>&#10074;&#10074;</button></div><p id="soloVoiceNotice" role="status" hidden></p></div>
+<div id="previewBar"><div class="row"><button id="screenPlay">Avvia</button><button type="button" data-remote-config>Configura telecomando</button><label class="chip"><input id="showReadingTimer" type="checkbox"><span>Mostra timer</span></label><button id="resetReadingTimer" title="Riporta il timer a 00:00">Azzera</button></div><div id="pairedVoiceControls" class="row" hidden><label class="chip"><input type="checkbox" id="pairedVoice"><span>Segui la voce sul secondo schermo</span></label><label><span>Lingua del copione</span> <select id="pairedVoiceLanguage"><option value="it-IT">Italiano</option><option value="en-US">English</option></select></label><output id="pairedVoiceStatus" role="status"></output></div><div id="previewControls"></div><p class="kbd-hint">Tastiera: <kbd>Spazio</kbd> avvia/pausa · <kbd>↑</kbd><kbd>↓</kbd> scorri · <kbd>←</kbd><kbd>→</kbd> slide · <kbd>+</kbd><kbd>−</kbd> velocità</p></div>
 </section>
 
 <main id="joinScreen" hidden>
@@ -96,7 +94,7 @@
 <div class="countdown" id="remoteCountdown" hidden></div>
 <div class="reading-timer" id="remoteReadingTimer" aria-label="Tempo trascorso" hidden></div>
 </div>
-<div id="remoteControls"></div>
+<div id="displayVoiceControls" hidden><button type="button" id="displayVoiceButton">Attiva microfono</button><output id="displayVoiceStatus" role="status"></output></div><div id="remoteControls"></div>
 <details id="remoteEditor"><summary>Modifica testo</summary>
 <textarea id="remoteDraft" rows="7" aria-label="Testo del gobbo"></textarea>
 <div class="row"><button id="sendEdit">Invia correzione</button><span id="editStatus" role="status"></span></div>
@@ -117,14 +115,34 @@
 
 <dialog id="viewerSettings" aria-labelledby="viewerSettingsTitle">
 <form method="dialog" class="viewer-settings">
+<div class="reading-options-heading">
 <h2 id="viewerSettingsTitle">Opzioni di lettura</h2>
-<button type="button" data-remote-config>Configura telecomando</button>
-<div class="viewer-setting"><span>Dimensione testo</span><button type="button" data-gobbo-command="smaller" aria-label="Riduci dimensione testo">−</button><output id="viewerFont"></output><button type="button" data-gobbo-command="larger" aria-label="Aumenta dimensione testo">+</button></div>
-<div class="viewer-setting"><span>Velocità</span><button type="button" data-gobbo-command="slower" aria-label="Rallenta">−</button><output id="viewerSpeed"></output><button type="button" data-gobbo-command="faster" aria-label="Accelera">+</button></div>
-<fieldset class="studio-mirror"><legend>Specchiatura</legend><div class="chips"><label class="chip"><input type="checkbox" id="viewerMirrorX"><span>Orizzontale</span></label><label class="chip"><input type="checkbox" id="viewerMirrorY"><span>Verticale</span></label></div></fieldset>
-<div id="momanControls" hidden><button id="momanView" type="button">Collega Moman</button><output id="momanViewStatus" role="status"></output></div>
-<div class="chips"><label class="chip"><input type="checkbox" id="viewerTimer"><span>Mostra timer</span></label></div>
-<div class="row"><button class="studio-primary" type="submit">Chiudi opzioni</button><button id="soloReturn" type="button" hidden>Torna al materiale</button></div>
+<button id="soloClose" type="button" aria-label="Chiudi opzioni" hidden>&times;</button>
+</div>
+<section class="reading-option-group" id="readingScrollOptions" aria-labelledby="readingScrollLabel">
+<h3 id="readingScrollLabel">Scorrimento</h3>
+<fieldset id="voiceSettings" hidden><legend class="voice-legend" id="voiceLabel"></legend>
+<input type="checkbox" id="voiceEnabled" hidden>
+<div class="reading-mode-picker" role="group" aria-labelledby="voiceLabel">
+<button type="button" id="voiceFixed" aria-pressed="true"></button>
+<button type="button" id="voiceFollow" aria-pressed="false"></button>
+</div>
+<div id="voiceDetails" hidden><label class="reading-switch-row"><span id="voiceLanguageLabel"></span> <select id="voiceLanguage"><option value="it-IT">Italiano</option><option value="en-US">English</option></select></label></div>
+<p id="voiceStatus" role="status"></p>
+</fieldset>
+<div class="viewer-setting" id="viewerSpeedRow"><span>Velocità</span><button type="button" data-gobbo-command="slower" aria-label="Rallenta">−</button><output id="viewerSpeed"></output><button type="button" data-gobbo-command="faster" aria-label="Accelera">+</button></div>
+</section>
+<section class="reading-option-group" aria-labelledby="readingTextLabel"><h3 id="readingTextLabel">Testo</h3>
+<div class="viewer-setting"><span>Dimensione testo</span><button type="button" data-gobbo-command="smaller" aria-label="Riduci dimensione testo">−</button><output id="viewerFont"></output><button type="button" data-gobbo-command="larger" aria-label="Aumenta dimensione testo">A+</button></div>
+</section>
+<section class="reading-option-group" aria-labelledby="readingScreenLabel"><h3 id="readingScreenLabel">Schermo</h3>
+<label class="reading-switch-row"><span>Mostra timer</span><input type="checkbox" id="viewerTimer"></label>
+<label class="reading-switch-row"><span id="readingMirrorXLabel">Orizzontale</span><input type="checkbox" id="viewerMirrorX"></label>
+<label class="reading-switch-row"><span id="readingMirrorYLabel">Verticale</span><input type="checkbox" id="viewerMirrorY"></label>
+</section>
+<div class="reading-remote"><button type="button" data-remote-config>Configura telecomando</button>
+<div id="momanControls" hidden><button id="momanView" type="button">Collega Moman</button><output id="momanViewStatus" role="status"></output></div></div>
+<div class="reading-options-actions"><button id="soloStart" class="studio-primary" type="submit">Chiudi opzioni</button><button id="soloHome" type="button" hidden>Ricomincia da capo</button><button id="soloReturn" type="button" hidden>Torna al materiale</button></div>
 </form></dialog>
 <dialog id="igorCredits" aria-labelledby="igorCreditsTitle">
 <img src="igor.png" width="112" height="112" alt="">
