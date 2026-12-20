@@ -435,6 +435,7 @@ function runReceiver(auth, display = false, ready, expired) {
   let voiceFactory;
   let displayVoice;
   let microphone = 'off';
+  let microphoneDisconnectTimeout;
   let voiceSample;
   let voiceSequence = 0;
   let lastVoiceSent = 0;
@@ -446,6 +447,7 @@ function runReceiver(auth, display = false, ready, expired) {
   const voiceStatus = {
     off:'Attiva il microfono sul secondo schermo.',
     starting:'Attivazione del microfono…',
+    reconnecting:'Riconnessione del riconoscimento vocale…',
     listening:'Microfono del secondo schermo in ascolto.',
     denied:'Accesso al microfono negato.',
     unsupported:'Riconoscimento vocale non disponibile in questo browser.',
@@ -454,11 +456,12 @@ function runReceiver(auth, display = false, ready, expired) {
   function reportDisplayVoice(status) {
     microphone = Object.hasOwn(voiceStatus, status) ? status : 'error';
     $('displayVoiceStatus').textContent = microphone === 'off' ? '' : t(voiceStatus[microphone]);
-    $('displayVoiceButton').textContent = microphone === 'starting' || microphone === 'listening'
+    $('displayVoiceButton').textContent = ['starting','listening','reconnecting'].includes(microphone)
       ? t('Disattiva microfono') : t('Attiva microfono');
     microphoneStatusPending = true;
   }
   function stopDisplayVoice() {
+    clearTimeout(microphoneDisconnectTimeout);
     displayVoice?.stop();
     voiceSample = undefined;
     voiceHeard = false;
@@ -467,7 +470,7 @@ function runReceiver(auth, display = false, ready, expired) {
   }
   $('displayVoiceButton').onclick = () => {
     if (!display || !connected || !state?.open || !state.pairedVoice || !voiceFactory) return;
-    if (microphone === 'listening' || microphone === 'starting') return stopDisplayVoice();
+    if (['starting','listening','reconnecting'].includes(microphone)) return stopDisplayVoice();
     listeningRevision = revision;
     listeningLanguage = state.voiceLanguage;
     voiceAlignment = state.voiceAlignment;
@@ -649,8 +652,15 @@ function runReceiver(auth, display = false, ready, expired) {
           if (lastVoiceSent && state.voiceAcknowledged >= lastVoiceSent && microphone === 'listening') {
             $('displayVoiceStatus').textContent = t('Posizione ricevuta dall’operatore.');
           }
-          if (!state.open || !state.pairedVoice || listeningRevision !== revision ||
-              listeningLanguage !== state.voiceLanguage) stopDisplayVoice();
+          if (!state.open || !state.pairedVoice || listeningLanguage !== state.voiceLanguage) {
+            stopDisplayVoice();
+          } else if (displayVoice && listeningRevision !== revision) {
+            listeningRevision = revision;
+            voiceSample = undefined;
+            copy.style.transition = 'none';
+            position(state.offset);
+            displayVoice.refreshScript();
+          }
         }
         if (!pointer && (state.seekId === pending?.id || performance.now() > pending?.until)) pending = undefined;
         if (!pending) {
@@ -671,7 +681,9 @@ function runReceiver(auth, display = false, ready, expired) {
     if (mode === 'offline') {
       connected = false;
       if (display) {
-        stopDisplayVoice();
+        voiceSample = undefined;
+        clearTimeout(microphoneDisconnectTimeout);
+        microphoneDisconnectTimeout = setTimeout(stopDisplayVoice, 5000);
         $('displayVoiceControls').hidden = true;
       }
       commands = [];
@@ -682,7 +694,11 @@ function runReceiver(auth, display = false, ready, expired) {
     }
     if (display) {
       $('connection').textContent = next === 'offline' ? t('In attesa del dispositivo di controllo…') : t('Schermo collegato');
-      if (next !== 'offline') sendSize();
+      if (next !== 'offline') {
+        clearTimeout(microphoneDisconnectTimeout);
+        microphoneStatusPending = true;
+        sendSize();
+      }
     }
     for (const b of $('remoteControls').children) b.disabled = !connected || !state?.open;
   }, error => {
@@ -702,7 +718,7 @@ function runReceiver(auth, display = false, ready, expired) {
   }
   if (display) {
     $('displayVoiceButton').disabled = true;
-    import('./voice.mjs?v=paired-voice-sync').then(module => {
+    import('./voice.mjs?v=mic-recovery').then(module => {
       voiceFactory = module.createVoice;
       $('displayVoiceButton').disabled = false;
     }).catch(() => { $('displayVoiceStatus').textContent = t(voiceStatus.error); });
@@ -924,7 +940,7 @@ function setup() {
     pairedMicrophone = 'off';
     if (!pairedVoice.checked) return;
     try {
-      pairedPaceFactory ??= (await import('./voice.mjs?v=paired-voice-sync')).createSpeechPace;
+      pairedPaceFactory ??= (await import('./voice.mjs?v=mic-recovery')).createSpeechPace;
       if (remoteVoiceActive()) voicePace ??= pairedPaceFactory();
     } catch {
       pairedVoice.checked = false;
@@ -947,7 +963,7 @@ function setup() {
         voice.start(voiceLanguage.value);
         return;
       }
-      const module = await import('./voice.mjs?v=paired-voice-sync');
+      const module = await import('./voice.mjs?v=mic-recovery');
       if (request !== voiceRequest) return;
       voicePace = module.createSpeechPace();
       voice = module.createVoice(copy, viewport, delta => {
@@ -963,13 +979,14 @@ function setup() {
   function reportVoice(state) {
     const messages = {
       listening: voiceText('Microfono attivo.', 'Microphone active.'),
+      reconnecting: t('Riconnessione del riconoscimento vocale…'),
       unsupported: voiceText('Riconoscimento vocale non disponibile in questo browser.', 'Speech recognition is unavailable in this browser.'),
       denied: voiceText('Accesso al microfono negato.', 'Microphone access denied.'),
       empty: voiceText('Carica un copione per usare la voce.', 'Load a script to use voice following.'),
       error: voiceText('Riconoscimento interrotto.', 'Speech recognition stopped.')
     };
     $('voiceStatus').textContent = messages[state];
-    if (state !== 'listening') {
+    if (state !== 'listening' && state !== 'reconnecting') {
       voiceEnabled.checked = false;
       syncVoiceMode();
       act('pause');
@@ -1741,6 +1758,7 @@ function setup() {
       const labels = {
         off:'Attiva il microfono sul secondo schermo.',
         starting:'Attivazione del microfono…',
+        reconnecting:'Riconnessione del riconoscimento vocale…',
         listening:'Microfono del secondo schermo in ascolto.',
         denied:'Accesso al microfono negato.',
         unsupported:'Riconoscimento vocale non disponibile in questo browser.',
@@ -1772,7 +1790,7 @@ function setup() {
   }
   function applyControl(message) {
     if (soloMode || message.type !== 'control') return;
-    if (['off','starting','listening','denied','unsupported','error'].includes(message.microphone)) {
+    if (['off','starting','listening','reconnecting','denied','unsupported','error'].includes(message.microphone)) {
       pairedMicrophone = message.microphone;
       if (pairedMicrophone !== 'listening') voicePace?.reset();
     }

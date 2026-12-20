@@ -58,6 +58,7 @@
   "Disattiva microfono": "Disable microphone",
   "Attiva il microfono sul secondo schermo.": "Enable the microphone on the second screen.",
   "Attivazione del microfono…": "Starting microphone…",
+  "Riconnessione del riconoscimento vocale…": "Reconnecting speech recognition…",
   "Microfono del secondo schermo in ascolto.": "The second screen is listening.",
   "Accesso al microfono negato.": "Microphone access denied.",
   "Riconoscimento vocale non disponibile in questo browser.": "Speech recognition is unavailable in this browser.",
