@@ -89,6 +89,12 @@ export function createVoice(copy, viewport, advance, report, canAdvance, isMirro
     stop();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Speech) return report('unsupported');
+    refreshScript();
+    if (!entries.length) return report('empty');
+    beginRecognition(Speech, lang);
+  }
+
+  function refreshScript() {
     entries = [];
     const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
@@ -98,8 +104,11 @@ export function createVoice(copy, viewport, advance, report, canAdvance, isMirro
       }
     }
     script = entries.map(({node, start, end}) => normalize(node.data.slice(start, end)));
-    if (!entries.length) return report('empty');
     align();
+  }
+
+  function beginRecognition(Speech, lang) {
+    let networkRetries = 0;
     const engine = recognition = new Speech();
     engine.lang = lang;
     engine.continuous = true;
@@ -107,6 +116,7 @@ export function createVoice(copy, viewport, advance, report, canAdvance, isMirro
     engine.onstart = () => { if (recognition === engine) report("listening"); };
     engine.onresult = event => {
       if (recognition !== engine) return;
+      networkRetries = 0;
       heard();
       if (!canAdvance()) return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -120,6 +130,11 @@ export function createVoice(copy, viewport, advance, report, canAdvance, isMirro
     };
     engine.onerror = event => {
       if (recognition !== engine || event.error === "no-speech") return;
+      if (event.error === 'network' && networkRetries < 3) {
+        networkRetries++;
+        report('reconnecting');
+        return;
+      }
       stop();
       report(event.error === "not-allowed" ? "denied" : "error");
     };
@@ -128,7 +143,7 @@ export function createVoice(copy, viewport, advance, report, canAdvance, isMirro
       try { engine.start(); }
       catch { stop(); report("error"); }
     }
-    engine.onend = () => { if (recognition === engine) retry = setTimeout(listen, 350); };
+    engine.onend = () => { if (recognition === engine) retry = setTimeout(listen, networkRetries ? networkRetries * 1000 : 350); };
     listen();
   }
 
@@ -146,5 +161,5 @@ export function createVoice(copy, viewport, advance, report, canAdvance, isMirro
     }
     cursor = low - 1;
   }
-  return {start, stop, align};
+  return {start, stop, align, refreshScript};
 }
